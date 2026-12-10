@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gerador de links do YouTube</title>
+<style>
+:root{font:16px/1.5 system-ui,sans-serif;color:#20252e;background:#f5f6fa;accent-color:#a92339}
+*{box-sizing:border-box}
+body{margin:0}
+main{width:min(100% - 2rem,48rem);margin:3rem auto}
+header{margin-bottom:1.5rem}
+h1{font-size:clamp(1.7rem,5vw,2.5rem);line-height:1.15;margin:0 0 .7rem}
+h2{margin:0 0 1rem;font-size:1.22rem}
+p{margin:.4rem 0;color:#525b68}
+form,section{background:#fff;border:1px solid #dfe3eb;border-radius:14px;padding:clamp(1rem,4vw,1.75rem)}
+section{margin-top:1rem}
+label,legend{font-weight:600}
+input:not([type=checkbox]),select{display:block;width:100%;min-height:44px;padding:.55rem .75rem;border:1px solid #a8b0bd;border-radius:8px;background:#fff;color:inherit;font:inherit}
+label+input,label+select{margin-top:.35rem}
+.field{margin-bottom:1rem}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 1rem}
+fieldset{margin:0 0 1rem;padding:.7rem 1rem;border:1px solid #dfe3eb;border-radius:8px}
+fieldset label{display:flex;align-items:center;gap:.6rem;min-height:40px;font-weight:400}
+input[type=checkbox]{width:1.15rem;height:1.15rem;margin:0}
+button,.button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:.55rem .95rem;border:1px solid #a92339;border-radius:8px;background:#a92339;color:#fff;font:inherit;font-weight:650;text-decoration:none;cursor:pointer}
+.secondary{background:#fff;color:#8e182b}
+.actions{display:flex;flex-wrap:wrap;gap:.6rem;margin-top:.85rem}
+small{display:block;margin-top:.35rem;color:#525b68}
+#error{color:#a01730}
+:focus-visible{outline:3px solid #2359b3;outline-offset:2px}
+@media(max-width:480px){main{margin:1.5rem auto}.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>Gerador de links do YouTube</h1>
+<p>Cole o endereço do vídeo, escolha como ele deve abrir e copie o link gerado.</p>
+</header>
+<form id="generator" novalidate>
+<div class="field">
+<label for="video">URL ou ID do vídeo</label>
+<input id="video" placeholder="https://youtu.be/…" autocomplete="off" spellcheck="false" required aria-describedby="video-help">
+<small id="video-help">Aceita links de vídeos, Shorts, transmissões e incorporações.</small>
+</div>
+<div class="field">
+<label for="format">Formato do link</label>
+<select id="format" aria-describedby="format-help">
+<option value="watch">Página do YouTube</option>
+<option value="share">Link curto do YouTube</option>
+<option value="embed">Player incorporado</option>
+</select>
+<small id="format-help">Escolha Player incorporado para configurar as opções de reprodução.</small>
+</div>
+<div class="grid">
+<div class="field">
+<label for="start">Início</label>
+<input id="start" placeholder="Ex.: 1:30" inputmode="text" aria-describedby="time-help">
+</div>
+<div class="field" id="end-field" hidden>
+<label for="end">Fim</label>
+<input id="end" placeholder="Ex.: 2:45" inputmode="text" aria-describedby="time-help">
+</div>
+</div>
+<small class="field" id="time-help">Use segundos, MM:SS ou HH:MM:SS.</small>
+<fieldset id="player-options" hidden>
+<legend>Opções do player incorporado</legend>
+<label><input type="checkbox" id="autoplay"> Iniciar automaticamente</label>
+<label><input type="checkbox" id="mute" aria-describedby="mute-help"> Iniciar sem som</label>
+<small id="mute-help">Ao ativar o início automático, o vídeo também começa sem som.</small>
+<label><input type="checkbox" id="loop"> Repetir o vídeo</label>
+<label><input type="checkbox" id="show-controls" checked> Exibir controles</label>
+<label><input type="checkbox" id="inline" checked> Reproduzir dentro do painel</label>
+<label><input type="checkbox" id="limit-related" checked> Limitar vídeos relacionados ao mesmo canal</label>
+<label><input type="checkbox" id="captions"> Exibir legendas, se disponíveis</label>
+<label><input type="checkbox" id="portuguese-captions"> Preferir legendas em português</label>
+<label><input type="checkbox" id="no-fullscreen"> Ocultar botão de tela cheia</label>
+<label><input type="checkbox" id="private-embed"> Usar modo de privacidade aprimorada</label>
+<small>O navegador pode bloquear a reprodução automática.</small>
+</fieldset>
+<p id="error" role="alert" hidden></p>
+<button type="submit">Gerar link</button>
+</form>
+<section id="result" aria-labelledby="result-title" hidden>
+<h2 id="result-title">Link gerado</h2>
+<label for="output">URL final</label>
+<input id="output" readonly spellcheck="false">
+<div class="actions">
+<button type="button" id="copy">Copiar link</button>
+<a class="button secondary" id="open" target="_blank" rel="noopener noreferrer">Abrir link</a>
+</div>
+<p id="status" role="status"></p>
+</section>
+</main>
+<script type="module">
+import { videoId, seconds, createLink } from './youtube.js';
+
+const byId = id => document.getElementById(id);
+const form = byId('generator');
+const format = byId('format');
+const output = byId('output');
+const result = byId('result');
+const error = byId('error');
+const status = byId('status');
+
+function updateForm() {
+  const embedded = format.value === 'embed';
+  byId('end-field').hidden = !embedded;
+  byId('player-options').hidden = !embedded;
+  byId('mute').disabled = byId('autoplay').checked;
+  result.hidden = true;
+  error.hidden = true;
+  for (const input of form.querySelectorAll('[aria-invalid]')) {
+    input.removeAttribute('aria-invalid');
+    input.removeAttribute('aria-errormessage');
+  }
+}
+
+function showError(field, message) {
+  error.textContent = message;
+  error.hidden = false;
+  field.setAttribute('aria-invalid', 'true');
+  field.setAttribute('aria-errormessage', 'error');
+  field.focus();
+}
+
+let manualMute = false;
+form.addEventListener('input', event => {
+  if (event.target === byId('mute')) manualMute = byId('mute').checked;
+  byId('mute').checked = byId('autoplay').checked || manualMute;
+  updateForm();
+});
+form.addEventListener('submit', event => {
+  event.preventDefault();
+  updateForm();
+  const id = videoId(byId('video').value);
+  if (!id) return showError(byId('video'), 'Informe uma URL do YouTube ou um ID de vídeo válido.');
+
+  const start = seconds(byId('start').value);
+  if (Number.isNaN(start)) return showError(byId('start'), 'Informe um horário de início válido.');
+  const end = format.value === 'embed' ? seconds(byId('end').value) : null;
+  if (Number.isNaN(end) || (end !== null && end <= (start ?? 0))) {
+    return showError(byId('end'), 'Informe um fim válido e posterior ao início.');
+  }
+
+  showResult(createLink(id, {
+    format: format.value, start, end,
+    autoplay: byId('autoplay').checked,
+    mute: byId('mute').checked,
+    loop: byId('loop').checked,
+    showControls: byId('show-controls').checked,
+    inline: byId('inline').checked,
+    limitRelated: byId('limit-related').checked,
+    captions: byId('captions').checked,
+    portugueseCaptions: byId('portuguese-captions').checked,
+    noFullscreen: byId('no-fullscreen').checked,
+    privateEmbed: byId('private-embed').checked,
+  }));
+});
+
+function showResult(url) {
+  output.value = url;
+  byId('open').href = url;
+  status.textContent = '';
+  result.hidden = false;
+  output.focus();
+}
+
+byId('copy').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(output.value);
+    status.textContent = 'Link copiado.';
+  } catch {
+    output.focus();
+    output.select();
+    status.textContent = 'O link está selecionado para copiar.';
+  }
+});
+updateForm();
+</script>
+</body>
+</html>
